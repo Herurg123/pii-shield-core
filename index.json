@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "repository": "Herurg123/pii-shield-core",
+  "base": "6145b4130f61ecb21686846f62379052b0520894fc105a01bfb36f1ec7bbea05",
+  "branches": [
+    {
+      "branch": "maintenance/daily-artifact-cleanup",
+      "sha": "c38356a627953feafd6a59e76fff5d4cc24f3cbd525469544a9368d73895d1b9",
+      "protected": false
+    },
+    {
+      "branch": "release/0.1.0rc5-review",
+      "sha": "1e3f8065d6360ccfdcfe27674af337f8a20cf16b0d16294e18aa8f75ef48132f",
+      "protected": false
+    },
+    {
+      "branch": "test/synthetic-export-cycle",
+      "sha": "0aa4d3f313556633927b6b5bc5b4daa34ffd199355df28ec40ded82683d01b18",
+      "protected": false
+    }
+  ]
+}

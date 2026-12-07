@@ -1,3 +1,0 @@
-include LICENSE README.md SECURITY.md THIRD_PARTY_NOTICES.md AGENTS.md BUILD.md
-recursive-include LICENSES *.txt
-recursive-include tests *.py
