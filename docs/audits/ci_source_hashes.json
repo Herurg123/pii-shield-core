@@ -13,8 +13,8 @@
     },
     {
       "path": "pii_shield/detectors.py",
-      "bytes": 50229,
-      "sha256": "24b88d3a9101188a7f3890e3738117bd53c8a32114f859278691e01cb3819161"
+      "bytes": 50957,
+      "sha256": "f9faa2705b6c846459265b60459c6919c19577d8217e3c5e5308c1180e7bd2e3"
     },
     {
       "path": "pii_shield/dictionaries.py",
@@ -285,8 +285,8 @@
     },
     {
       "path": "test_stage31a_kz_ids.py",
-      "bytes": 12710,
-      "sha256": "05f27d38b3f833689f9d9f082ba4bfb1f20bb3b3bfc79f84cd4ffd640a567d23"
+      "bytes": 17907,
+      "sha256": "031b2bcd00647741e1a27cff07f7ac8289058a86ce4cc0469ecd16a2f9fd8299"
     },
     {
       "path": "test_stage31b_kz_org.py",
