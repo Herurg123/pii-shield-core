@@ -7,3 +7,11 @@ dist/
 *.egg-info/
 *.vault.json
 .env
+# Только генерируемые синтетические материалы и результаты локальных тестов
+/samples/zapiska.*
+/samples/sotrudniki.*
+/samples/zayavka.json
+/samples/pismo.html
+/samples/structured.docx
+/ci-results/
+/stage15_extended_security_report.*

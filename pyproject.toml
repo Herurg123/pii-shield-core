@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pii-shield-core"
-version = "0.1.0rc5"
+version = "0.1.0rc6"
 description = "Локальное обратимое обезличивание текста и документов"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -23,6 +23,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Совместимость прежних локальных команд установки; рабочие зависимости уже обязательны.
+docs = []
+all = ["anthropic>=0.40", "openai>=1.40"]
 llm = ["anthropic>=0.40", "openai>=1.40"]
 dev = ["pytest>=9.2.0"]
 
@@ -31,6 +34,8 @@ Upstream = "https://github.com/kpshinnik/docs_masked"
 Homepage = "https://github.com/Herurg123/pii-shield-core"
 
 [project.scripts]
+# Прежнее локальное имя команды; та же точка входа, что у pii-shield.
+docs-masked = "pii_shield.cli:main"
 pii-shield = "pii_shield.cli:main"
 
 [tool.setuptools]

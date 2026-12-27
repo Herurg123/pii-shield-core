@@ -1,3 +1,9 @@
 include LICENSE README.md SECURITY.md THIRD_PARTY_NOTICES.md AGENTS.md BUILD.md
 recursive-include LICENSES *.txt
 recursive-include tests *.py
+include test_stage*.py stage15_extended_security_audit.py
+include samples/make_samples.py
+include docs/audits/ci_source_hashes.json docs/sync01/WINDOWS_PROFILE.json
+include docs/kz02a/cases.tsv docs/kz02a/holdout.tsv
+include requirements/windows-cp312-x64.txt
+include scripts/check_repository.py scripts/verify_snapshot.py scripts/run_regression.py
