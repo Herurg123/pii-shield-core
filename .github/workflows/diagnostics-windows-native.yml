@@ -1,0 +1,37 @@
+name: Нативный обход открытых исходников Windows
+
+on:
+  push:
+    branches: [diagnostics/windows-native-once]
+    paths: ['.github/workflows/diagnostics-windows-native.yml']
+
+permissions: {}
+
+jobs:
+  native:
+    name: Публичные Core и Desktop на NTFS
+    if: github.repository == 'Herurg123/pii-shield-core' && github.event.repository.private == false
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Получить точный публичный сценарий и проверить нативный обход
+        shell: pwsh
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: 'NUL'
+          GIT_TERMINAL_PROMPT: '0'
+          GCM_INTERACTIVE: 'Never'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{64}$') { throw 'Неверный формат коммита' }
+          $tool = Join-Path $env:RUNNER_TEMP 'native-diagnostic'
+          git init --object-format=sha256 $tool
+          if ($LASTEXITCODE -ne 0) { throw 'Не удалось создать временное дерево' }
+          git -c credential.helper= -C $tool fetch --depth 1 https://github.com/Herurg123/pii-shield-core.git $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Не удалось получить публичный коммит' }
+          $head = git -C $tool rev-parse FETCH_HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Сценарий получен с другого коммита' }
+          git -c core.autocrlf=false -C $tool checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Не удалось извлечь публичный сценарий' }
+          python -I -B "$tool/diagnostics/windows_native.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
