@@ -19,6 +19,8 @@ from unittest.mock import patch
 PIPELINE_SHA = "12c46e6b158c5cbc11a38965b5746ca4c384b0d2f443bd59418348947007b10b"
 LOCK_SHA = "29c5c91a0e68e3e46251e6d80d7e9ff953e0b94349f4aee6d8db1afd2161a41f"
 SECURITY = 0x17  # OWNER | GROUP | DACL | LABEL
+DACL_SECURITY_INFORMATION = 0x00000004
+PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
 READ_CONTROL = 0x20000
 READ_DATA = 0x01  # Для каталога FILE_LIST_DIRECTORY.
 DELETE = 0x10000
@@ -123,6 +125,12 @@ class Native:
         self.process = bind(kernel, "GetCurrentProcess", W.HANDLE)
         self.close = bind(kernel, "CloseHandle", W.BOOL, W.HANDLE)
         self.free = bind(kernel, "LocalFree", W.HANDLE, W.HANDLE)
+        self.parse_sddl = bind(api, "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+                               W.BOOL, W.LPCWSTR, W.DWORD, C.POINTER(ptr), pdword)
+        self.get_dacl = bind(api, "GetSecurityDescriptorDacl", W.BOOL, ptr,
+                             C.POINTER(W.BOOL), C.POINTER(ptr), C.POINTER(W.BOOL))
+        self.set_named_security = bind(api, "SetNamedSecurityInfoW", W.DWORD, W.LPWSTR,
+                                       C.c_int, W.DWORD, ptr, ptr, ptr, ptr)
         self.open_token = bind(api, "OpenProcessToken", W.BOOL, W.HANDLE, W.DWORD, phandle)
         self.restrict = bind(api, "CreateRestrictedToken", W.BOOL, W.HANDLE, W.DWORD, W.DWORD, ptr,
                              W.DWORD, ptr, W.DWORD, C.POINTER(SidEntry), phandle)
@@ -132,6 +140,26 @@ class Native:
                            ptr, pdword, pdword, C.POINTER(W.BOOL))
         self.open_file = bind(kernel, "CreateFileW", W.HANDLE, W.LPCWSTR, W.DWORD, W.DWORD,
                               ptr, W.DWORD, W.DWORD, W.HANDLE)
+
+    def set_fixture_dacl(self, path, sddl, stage):
+        require(sddl.startswith("D:P("), f"{stage}: нужна защищённая DACL фикстуры.")
+        descriptor = C.c_void_p()
+        if not self.parse_sddl(sddl, 1, C.byref(descriptor), None):  # SDDL_REVISION_1
+            raise Blocked(f"{stage}: ConvertStringSecurityDescriptorToSecurityDescriptorW: Win32 {C.get_last_error()}.")
+        try:
+            present, defaulted, dacl = W.BOOL(), W.BOOL(), C.c_void_p()
+            if not self.get_dacl(descriptor, C.byref(present), C.byref(dacl), C.byref(defaulted)):
+                raise Blocked(f"{stage}: GetSecurityDescriptorDacl: Win32 {C.get_last_error()}.")
+            require(present.value and dacl.value and not defaulted.value,
+                    f"{stage}: SDDL не задаёт явную DACL фикстуры.")
+            # SE_FILE_OBJECT. Устанавливаем только DACL, запрещая наследование родительских ACE.
+            error = self.set_named_security(str(path), 1,
+                                            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                            None, None, dacl, None)
+            if error:
+                raise Blocked(f"{stage}: SetNamedSecurityInfoW: Win32 {error}.")
+        finally:
+            self.free(descriptor)
 
     def descriptor(self, obj, by_handle=False):
         fn = self.handle_security if by_handle else self.file_security
@@ -180,22 +208,11 @@ class Native:
         return bool(status.value) and (granted.value & right == right)
 
 
-def set_dacl(path, sddl):
-    # Значения передаются отдельно от сценария PowerShell.
-    env = dict(os.environ, Q01_PATH=str(path), Q01_SDDL=sddl)
-    ps = """
-$ErrorActionPreference = 'Stop'
-$acl = Get-Acl -LiteralPath $env:Q01_PATH
-$acl.SetSecurityDescriptorSddlForm($env:Q01_SDDL, [System.Security.AccessControl.AccessControlSections]::Access)
-Set-Acl -LiteralPath $env:Q01_PATH -AclObject $acl
-"""
-    command(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], env=env)
-
-
 def check_delete_child_control(root, native, token, sid):
     control = root / "delete-child-control"
     control.mkdir()
-    set_dacl(control, f"D:P(A;;FA;;;{sid})(A;;FA;;;SY)(A;;0x{DELETE_CHILD:08x};;;AU)")
+    native.set_fixture_dacl(control, f"D:P(A;;FA;;;{sid})(A;;FA;;;SY)(A;;0x{DELETE_CHILD:08x};;;AU)",
+                            "delete-child-control")
     require(native.allowed(native.descriptor(control), token, DELETE_CHILD),
             "Положительный контроль FILE_DELETE_CHILD не прошёл.")
 
@@ -224,7 +241,8 @@ def exercise(root, native, token, restore, mask, sid, mode, kind):
     inputs = snapshot((original, masked, vault))
     output = root / "wide"
     output.mkdir()
-    set_dacl(output, f"D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)(A;OICI;0x00000003;;;AU)")
+    native.set_fixture_dacl(output, f"D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)(A;OICI;0x00000003;;;AU)",
+                            f"{mode}/{kind}/wide")
     require(all(native.allowed(native.descriptor(output), token, right) for right in (READ_DATA, WRITE_DATA)),
             "Положительный контроль широкой наследуемой DACL не прошёл.")
     target = output / "result.txt"
@@ -232,7 +250,7 @@ def exercise(root, native, token, restore, mask, sid, mode, kind):
     target.write_bytes(previous)
     identity = target.stat()
     if kind == "explicit":
-        set_dacl(target, f"D:P(A;;FA;;;{sid})(A;;FA;;;SY)")
+        native.set_fixture_dacl(target, f"D:P(A;;FA;;;{sid})(A;;FA;;;SY)", f"{mode}/{kind}/target")
     if kind != "denied":
         expected_access = kind == "inherited"
         require(all(native.allowed(native.descriptor(target), token, right) == expected_access
@@ -272,7 +290,8 @@ def exercise(root, native, token, restore, mask, sid, mode, kind):
     with native.observer(target) as old_handle:
         if kind == "denied":
             # OWNER RIGHTS исключает неявный READ_CONTROL владельца. Запись байтов остаётся доступна.
-            set_dacl(target, f"D:P(D;;RC;;;OW)(A;;FA;;;{sid})(A;;FA;;;SY)")
+            native.set_fixture_dacl(target, f"D:P(D;;RC;;;OW)(A;;FA;;;{sid})(A;;FA;;;SY)",
+                                    f"{mode}/{kind}/target")
             expect_read_control_denial(native, target)
             fd = os.open(target, os.O_WRONLY)
             os.close(fd)
