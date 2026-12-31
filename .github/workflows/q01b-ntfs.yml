@@ -1,0 +1,36 @@
+name: Проверка сохранения прав TXT на NTFS
+on:
+  push:
+    branches: [diagnostic/q01b-ntfs]
+    paths: ['.github/workflows/q01b-ntfs.yml']
+permissions: {}
+concurrency:
+  group: q01b-ntfs
+  cancel-in-progress: false
+jobs:
+  q01b:
+    if: github.repository == 'Herurg123/pii-shield-core' && github.event.repository.private == false
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Получить точный публичный снимок и запустить проверку
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{64}$') { throw 'BLOCKED: неверный SHA снимка' }
+          $source = Join-Path $env:RUNNER_TEMP 'q01b-core'
+          git init --object-format=sha256 $source
+          if ($LASTEXITCODE) { throw 'BLOCKED: Git SHA-256 недоступен' }
+          git -C $source config core.autocrlf false
+          if ($LASTEXITCODE) { throw 'BLOCKED: не удалось закрепить режим checkout' }
+          git -C $source -c credential.helper= fetch --depth 2 'https://github.com/Herurg123/pii-shield-core.git' $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'BLOCKED: публичный снимок недоступен' }
+          git -C $source checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE) { throw 'BLOCKED: checkout не выполнен' }
+          $head = git -C $source rev-parse HEAD
+          if ($LASTEXITCODE -or $head -cne $env:GITHUB_SHA) { throw 'BLOCKED: неверный checkout' }
+          $parents = (git -C $source rev-list --parents -n 1 HEAD) -split ' '
+          if ($LASTEXITCODE -or $parents.Count -ne 2 -or $parents[1] -cne '059be7888be755a6efe42e78688aa67af7457da0d86f32ef3da947e0645dc45f') {
+            throw 'BLOCKED: снимок должен иметь одного точного родителя RC6'
+          }
+          & (Join-Path $source 'diagnostics/q01b/run_windows.ps1') -Source $source -Commit $head

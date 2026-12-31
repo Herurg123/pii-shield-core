@@ -8,7 +8,7 @@ from typing import Any
 
 from . import llm
 from .detectors import Span
-from .documents import DocumentAdapter, DocxAdapter, PdfAdapter, open_document
+from .documents import DocumentAdapter, DocxAdapter, PdfAdapter, PlainTextAdapter, open_document
 from .masker import (
     MaskConfig,
     LeakGuardError,
@@ -276,6 +276,87 @@ def _check_restore_target(target: Path, source: Path, vpath: Path) -> None:
             raise ValueError(message)
 
 
+def _copy_linux_restore_access(source_fd: int, interim: Path) -> None:
+    import errno
+    import os
+    import stat
+
+    acl_name = "system.posix_acl_access"
+
+    def acl(fd: int) -> bytes | None:
+        try:
+            return os.getxattr(fd, acl_name)
+        except OSError as exc:
+            if exc.errno != errno.ENODATA:
+                raise
+            return None
+
+    def access(fd: int) -> tuple:
+        info = os.fstat(fd)
+        # Непереносимые защитные атрибуты должны уже совпадать.
+        restrictions = {name: os.getxattr(fd, name) for name in os.listxattr(fd)
+                        if name != acl_name and name.startswith(("security.", "system."))}
+        return info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode), acl(fd), restrictions
+
+    expected = access(source_fd)
+    owner, group, mode, source_acl, restrictions = expected
+    with interim.open("rb") as stream:
+        fd = stream.fileno()
+        current = access(fd)
+        if current[4] != restrictions or mode & 0o7000:
+            raise PermissionError("Не удалось сохранить ограничения доступа к результату TXT")
+        if current[:2] != (owner, group):
+            os.fchown(fd, owner, group)
+        os.fchmod(fd, mode)
+        current_acl = acl(fd)
+        if source_acl != current_acl:
+            if source_acl is None:
+                os.removexattr(fd, acl_name)
+            else:
+                os.setxattr(fd, acl_name, source_acl)
+        if access(fd) != expected:
+            raise PermissionError("Не удалось сохранить права доступа к результату TXT")
+
+
+def _copy_windows_restore_access(target: Path, interim: Path, source_info) -> None:
+    import ctypes
+    import stat
+    from ctypes import wintypes
+
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    get_security = security.GetFileSecurityW
+    get_security.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p,
+                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    get_security.restype = wintypes.BOOL
+    set_security = security.SetFileSecurityW
+    set_security.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p]
+    set_security.restype = wintypes.BOOL
+    # OWNER, GROUP, DACL и метка целостности.
+    requested = 0x17
+    dacl = 0x04
+
+    def descriptor(path: Path) -> bytes:
+        size = wintypes.DWORD()
+        if get_security(str(path), requested, None, 0, ctypes.byref(size)):
+            raise OSError("Не удалось определить размер дескриптора доступа TXT")
+        if ctypes.get_last_error() != 122 or not size.value:  # ERROR_INSUFFICIENT_BUFFER
+            raise ctypes.WinError(ctypes.get_last_error())
+        data = ctypes.create_string_buffer(size.value)
+        if not get_security(str(path), requested, data, size.value, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return data.raw[:size.value]
+
+    if (source_info.st_file_attributes ^ interim.stat().st_file_attributes) & stat.FILE_ATTRIBUTE_ENCRYPTED:
+        raise PermissionError("Не удалось сохранить атрибут шифрования результата TXT")
+    expected = descriptor(target)
+    if descriptor(interim) != expected:
+        # Переносим DACL, не назначая другого владельца и не отключая наследование.
+        if not set_security(str(interim), dacl, ctypes.create_string_buffer(expected)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if descriptor(interim) != expected:
+            raise PermissionError("Не удалось сохранить дескриптор доступа результата TXT")
+
+
 def unmask_document(path: str | Path, vault_path: str | Path,
                     out: str | Path | None = None, mode: str = "sequential",
                     passphrase: str | None = None) -> tuple[Path, list[str]]:
@@ -387,7 +468,39 @@ def unmask_document(path: str | Path, vault_path: str | Path,
         if export_mismatch:
             raise ValueError("Восстановление заблокировано: файл не соответствует Vault")
         _check_restore_target(final_target, source, vpath)
-        written = doc.write_units(restored, final_target)
+        if isinstance(doc, PlainTextAdapter):
+            import os
+            import sys
+            import tempfile
+
+            with tempfile.TemporaryDirectory(prefix=".txt_restore_", dir=final_target.parent) as tmpdir:
+                interim = Path(tmpdir) / ("result" + final_target.suffix)
+                doc.write_units(restored, interim)
+                with interim.open("r", encoding="utf-8", newline="") as stream:
+                    if stream.read() != restored[0]:
+                        raise ValueError("Временный результат восстановления TXT неполный")
+                # Проверяем возможность записи без усечения и сохраняем права.
+                _check_restore_target(final_target, source, vpath)
+                flags = os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                try:
+                    fd = os.open(final_target, flags)
+                except FileNotFoundError:
+                    pass
+                else:
+                    try:
+                        if sys.platform.startswith("linux"):
+                            _copy_linux_restore_access(fd, interim)
+                        elif os.name == "nt":
+                            _copy_windows_restore_access(final_target, interim, os.fstat(fd))
+                        else:
+                            raise PermissionError("Сохранение ACL результата TXT на этой ОС не поддерживается")
+                    finally:
+                        os.close(fd)
+                _check_restore_target(final_target, source, vpath)
+                os.replace(interim, final_target)
+            written = final_target
+        else:
+            written = doc.write_units(restored, final_target)
     return written, sorted(set(unknown))
 
 
