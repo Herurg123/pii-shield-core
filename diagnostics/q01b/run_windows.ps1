@@ -1,11 +1,13 @@
 param(
     [Parameter(Mandatory)][string]$Source,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$Commit,
-    [string]$State
+    [string]$State,
+    [switch]$Measure
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $diagnostics = Join-Path $Source 'diagnostics/q01b'
+$diagnosticScript = if ($Measure) { 'measure_windows_acl.py' } else { 'check_windows_acl.py' }
 $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 $isAdmin = $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
@@ -16,7 +18,7 @@ if ($State) {
         exit 2
     }
     $python = Join-Path $Source '../q01b-runtime/venv/Scripts/python.exe'
-    $test = Join-Path $diagnostics 'check_windows_acl.py'
+    $test = Join-Path $diagnostics $diagnosticScript
     & $python -I -B $test --source $Source --commit $Commit --scratch $State |
         Set-Content -LiteralPath $result -Encoding UTF8
     exit $LASTEXITCODE
@@ -74,13 +76,21 @@ try {
         throw 'BLOCKED: дерево checkout не подтверждено'
     }
     $parameters = "-NoLogo -NoProfile -NonInteractive -File `"$worker`" -Source `"$Source`" -Commit $Commit -State `"$stateDir`""
+    if ($Measure) { $parameters += ' -Measure' }
     $process = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList $parameters -Credential $credential -WorkingDirectory $Source -LoadUserProfile -Wait -PassThru
     $result = Join-Path $stateDir 'result.json'
     if (-not (Test-Path -LiteralPath $result -PathType Leaf)) { throw 'BLOCKED: процесс обычного пользователя не вернул результат' }
-    $payload = Get-Content -LiteralPath $result -Raw
-    Write-Output $payload
-    $test = Join-Path $diagnostics 'check_windows_acl.py'
+    if (-not $Measure) {
+        $payload = Get-Content -LiteralPath $result -Raw
+        Write-Output $payload
+    }
+    $test = Join-Path $diagnostics $diagnosticScript
     & $python -I -B $test --validate-report $result --commit $Commit --tree $tree --worker-exit $process.ExitCode
+    if ($Measure) {
+        if ($LASTEXITCODE -ne 0) { throw 'BLOCKED: измерение Q01b не подтверждено' }
+        Write-Output 'Q01B_TXT_MEASUREMENT_COMPLETE'
+        return
+    }
     if ($LASTEXITCODE -eq 1) { throw 'FAIL: сценарий Q01b не прошёл' }
     if ($LASTEXITCODE -ne 0) {
         throw 'BLOCKED: контекст или результаты Q01b не подтверждены'
@@ -88,6 +98,7 @@ try {
     Write-Output 'Q01B_TXT_WINDOWS_PASS'
 } catch {
     if ($_.Exception.Message -match '^(BLOCKED|FAIL):') { throw }
+    if ($Measure) { throw 'BLOCKED: не удалось подготовить среду измерения' }
     throw "BLOCKED: не удалось подготовить среду или прочитать результат. $($_.Exception.Message)"
 } finally {
     if ($created) { Remove-LocalUser -Name $account }

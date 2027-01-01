@@ -230,7 +230,14 @@ def expect_read_control_denial(native, path):
         raise Blocked("Фикстура не ограничила READ_CONTROL.")
 
 
-def exercise(root, native, token, restore, mask, sid, mode, kind):
+def worker_sid():
+    sid = next(csv.reader(command(["whoami.exe", "/user", "/fo", "csv", "/nh"],
+                                  text=True, errors="replace").splitlines()))[-1]
+    require(sid.startswith("S-1-") and all(p.isdigit() for p in sid[4:].split("-")), "Не получен SID запуска.")
+    return sid
+
+
+def exercise(root, native, token, restore, mask, sid, mode, kind, measurement=None):
     source_dir = root / "input"
     source_dir.mkdir()
     original, masked, vault = (source_dir / name for name in ("source.txt", "masked.txt", "vault.txt"))
@@ -245,6 +252,8 @@ def exercise(root, native, token, restore, mask, sid, mode, kind):
                             f"{mode}/{kind}/wide")
     require(all(native.allowed(native.descriptor(output), token, right) for right in (READ_DATA, WRITE_DATA)),
             "Положительный контроль широкой наследуемой DACL не прошёл.")
+    if measurement is not None:
+        measurement.control_probe(output)
     target = output / "result.txt"
     previous = b"synthetic old bytes"
     target.write_bytes(previous)
@@ -298,7 +307,15 @@ def exercise(root, native, token, restore, mask, sid, mode, kind):
         old_security = (native.descriptor(old_handle, by_handle=True)
                         if kind == "denied" else native.descriptor(target))
         with patch.object(Path, "open", observe_open), patch("os.replace", side_effect=observe_replace):
-            if kind == "denied":
+            if measurement is not None:
+                returned = False
+                outcome = "other_error"
+                try:
+                    returned = restore(masked, vault, out=target, mode=mode, passphrase=password) == (target, [])
+                    outcome = "returned"
+                except Exception as exc:
+                    outcome = measurement.product_error(exc)
+            elif kind == "denied":
                 try:
                     restore(masked, vault, out=target, mode=mode, passphrase=password)
                 except OSError as exc:
@@ -308,6 +325,34 @@ def exercise(root, native, token, restore, mask, sid, mode, kind):
             else:
                 need(restore(masked, vault, out=target, mode=mode, passphrase=password) == (target, []),
                      "Ошибочный результат восстановления.")
+        if measurement is not None:
+            measurement.record_product(outcome, returned, len(replace_seen), len(staging_seen) == 1)
+
+            def read_bytes():
+                try:
+                    current = target.read_bytes()
+                except FileNotFoundError:
+                    return False, False
+                return current == previous, current == payload
+
+            def same_object():
+                try:
+                    return (os.path.samestat(target.stat(), identity),)
+                except FileNotFoundError:
+                    return (False,)
+
+            def same_descriptor():
+                try:
+                    return (native.descriptor(target) == old_security,)
+                except FileNotFoundError:
+                    return (False,)
+
+            measurement.record_checks(("same_bytes", "restored_bytes"), read_bytes)
+            measurement.record_checks(("same_object",), same_object)
+            measurement.record_checks(("same_descriptor",), same_descriptor)
+            measurement.record_checks(("inputs_unchanged",), lambda: (snapshot((original, masked, vault)) == inputs,))
+            measurement.record_checks(("staging_clean",), lambda: (set(output.iterdir()) == {target},))
+            return
         need(len(staging_seen) == 1, "Отсутствует контроль staging до записи.")
         if kind == "denied":
             need(not replace_seen and target.read_bytes() == previous, "Изменён прежний результат при отказе.")
@@ -390,9 +435,7 @@ def main():
             raise Blocked(f"Не удалось подтвердить среду: {exc}") from exc
         sys.path.insert(0, str(source))
         from pii_shield import mask_document, unmask_document
-        sid = next(csv.reader(command(["whoami.exe", "/user", "/fo", "csv", "/nh"],
-                                      text=True, errors="replace").splitlines()))[-1]
-        require(sid.startswith("S-1-") and all(p.isdigit() for p in sid[4:].split("-")), "Не получен SID запуска.")
+        sid = worker_sid()
         native = Native()
         with tempfile.TemporaryDirectory(prefix="q01b-ntfs-", dir=scratch) as work, native.probe() as token:
             check_delete_child_control(Path(work), native, token, sid)

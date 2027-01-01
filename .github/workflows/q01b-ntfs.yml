@@ -1,4 +1,4 @@
-name: Проверка сохранения прав TXT на NTFS
+name: Измерение дескрипторов TXT на NTFS
 on:
   push:
     branches: [diagnostic/q01b-ntfs]
@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'Herurg123/pii-shield-core' &&
       github.event.repository.private == false &&
-      github.event.before == '1a8db12cd4985a86dc285bf9c7fc9a0ef1255d281f79222e6d96eb775a3258af'
+      github.event.before == 'dba02515c820d7717c92baf804ee1e85860258eca9fd2e3da3479e4c3c0c0068'
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -33,7 +33,7 @@ jobs:
           $head = git -C $source rev-parse HEAD
           if ($LASTEXITCODE -or $head -cne $env:GITHUB_SHA) { throw 'BLOCKED: неверный checkout' }
           $parents = (git -C $source rev-list --parents -n 1 HEAD) -split ' '
-          if ($LASTEXITCODE -or $parents.Count -ne 2 -or $parents[1] -cne '1a8db12cd4985a86dc285bf9c7fc9a0ef1255d281f79222e6d96eb775a3258af') {
-            throw 'BLOCKED: снимок должен быть прямым потомком первой диагностики Q01b'
+          if ($LASTEXITCODE -or $parents.Count -ne 2 -or $parents[1] -cne 'dba02515c820d7717c92baf804ee1e85860258eca9fd2e3da3479e4c3c0c0068') {
+            throw 'BLOCKED: снимок должен быть прямым потомком второй диагностики Q01b'
           }
-          & (Join-Path $source 'diagnostics/q01b/run_windows.ps1') -Source $source -Commit $head
+          & (Join-Path $source 'diagnostics/q01b/run_windows.ps1') -Source $source -Commit $head -Measure
