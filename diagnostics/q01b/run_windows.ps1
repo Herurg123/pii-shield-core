@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $diagnostics = Join-Path $Source 'diagnostics/q01b'
-$diagnosticScript = if ($Measure) { 'measure_windows_acl.py' } else { 'check_windows_acl.py' }
+$diagnosticScript = if ($Measure) { 'measure_windows_acl.py' } else { 'check_windows_new_txt.py' }
 $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 $isAdmin = $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
@@ -95,7 +95,7 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw 'BLOCKED: контекст или результаты Q01b не подтверждены'
     }
-    Write-Output 'Q01B_TXT_WINDOWS_PASS'
+    Write-Output 'Q01B_TXT_NEW_FILE_PASS'
 } catch {
     if ($_.Exception.Message -match '^(BLOCKED|FAIL):') { throw }
     if ($Measure) { throw 'BLOCKED: не удалось подготовить среду измерения' }

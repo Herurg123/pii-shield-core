@@ -254,6 +254,14 @@ def mask_document(path: str | Path, out: str | Path | None = None,
     return MaskReport(source, final_target, vpath, vault, spans, masked, residual)
 
 
+def _reject_ambiguous_windows_txt_name(path: Path) -> None:
+    # Win32 удаляет завершающие ASCII-пробелы и точки из обычного имени.
+    name = path.name
+    trimmed = name.rstrip(" .")
+    if trimmed != name and trimmed.lower().endswith(".txt"):
+        raise ValueError("Имя TXT в Windows оканчивается пробелом или точкой. Выберите однозначное имя.")
+
+
 def _check_restore_target(target: Path, source: Path, vpath: Path) -> None:
     """Запретить запись в защищённые файлы и через ссылки назначения."""
     import os
@@ -361,6 +369,10 @@ def unmask_document(path: str | Path, vault_path: str | Path,
                     out: str | Path | None = None, mode: str = "sequential",
                     passphrase: str | None = None) -> tuple[Path, list[str]]:
     """Вернуть оригиналы в файл, замаскированный этим же инструментом."""
+    import os
+
+    if os.name == "nt":
+        _reject_ambiguous_windows_txt_name(Path(path))
     vault = Vault.load(vault_path, passphrase)
     if mode not in ("sequential", "canonical"):
         raise ValueError("Неизвестный режим восстановления")
@@ -404,11 +416,12 @@ def unmask_document(path: str | Path, vault_path: str | Path,
         final_target = target.with_suffix(".txt")
     elif not doc.writeback and not isinstance(doc, PdfAdapter):
         final_target = target.with_suffix(".txt")
+    if os.name == "nt" and isinstance(doc, PlainTextAdapter):
+        _reject_ambiguous_windows_txt_name(final_target)
     _check_restore_target(target, source, vpath)
     if final_target != target:
         _check_restore_target(final_target, source, vpath)
     if isinstance(doc, DocxAdapter):
-        import os
         import tempfile
         from .docx_metadata import restore_docx_properties
         # Build the entire restored DOCX in a temporary directory first.
@@ -469,9 +482,17 @@ def unmask_document(path: str | Path, vault_path: str | Path,
             raise ValueError("Восстановление заблокировано: файл не соответствует Vault")
         _check_restore_target(final_target, source, vpath)
         if isinstance(doc, PlainTextAdapter):
-            import os
             import sys
             import tempfile
+
+            if os.name == "nt" and ".txt" in (source.suffix.lower(), final_target.suffix.lower()):
+                from ._windows_txt import save_new_txt
+
+                if out is None or out == "":
+                    raise ValueError("Явно укажите новый путь для TXT в закрытом каталоге Windows.")
+                save_new_txt(final_target, restored[0],
+                             lambda: _check_restore_target(final_target, source, vpath))
+                return final_target, sorted(set(unknown))
 
             with tempfile.TemporaryDirectory(prefix=".txt_restore_", dir=final_target.parent) as tmpdir:
                 interim = Path(tmpdir) / ("result" + final_target.suffix)

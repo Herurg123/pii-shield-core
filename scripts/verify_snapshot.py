@@ -10,7 +10,7 @@ MANIFEST = ROOT / "docs" / "audits" / "ci_source_hashes.json"
 def main():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     expected = data["source_modules"] + data["tests"] + data["entry_points"] + data["fixtures"] + data["release_contract_files"]
-    if (len(data["source_modules"]) != 25 or len(data["tests"]) != 41
+    if (len(data["source_modules"]) != 26 or len(data["tests"]) != 41
             or {item["path"] for item in data["tests"]} != (
                 {p.name for p in ROOT.glob("test_stage*.py")} |
                 {"tests/test_pii_shield.py", "stage15_extended_security_audit.py"})

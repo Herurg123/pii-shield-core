@@ -1,5 +1,5 @@
 {
-  "description": "Core 0.1.0rc6: 25 модулей, MCP, полный набор из 39 stage-модулей и legacy, вспомогательный Stage15, фиксированные синтетические корпуса и точный контракт запуска.",
+  "description": "Core 0.1.0rc6: 25 модулей, MCP, полный набор из 39 stage-модулей и legacy, вспомогательный Stage15, фиксированные синтетические корпуса и точный контракт запуска. Q01b-TXT: отдельный кандидат Windows для явно выбранного нового файла.",
   "source_modules": [
     {
       "path": "pii_shield/__init__.py",
@@ -103,8 +103,8 @@
     },
     {
       "path": "pii_shield/pipeline.py",
-      "bytes": 23524,
-      "sha256": "55df59d6d1cbfa42fb6d52c1c273e1743710f9296e3000400c2e3ebf27a2451f"
+      "bytes": 30382,
+      "sha256": "5d1178bff685918d19e99adb1af041d8046b0b027b975c4c33fb2863206e3d0b"
     },
     {
       "path": "pii_shield/review.py",
@@ -125,6 +125,11 @@
       "path": "pii_shield/vault.py",
       "bytes": 18474,
       "sha256": "1b430993cdf7c301e483efbf179fc227abefaca9f6fbc4b0994b000e7f170d3f"
+    },
+    {
+      "path": "pii_shield/_windows_txt.py",
+      "sha256": "da34a78b4e6f8ed5c9b136d4f78cbdb77213986ee5eb7d1fa66be0c301064545",
+      "bytes": 11241
     }
   ],
   "tests": [
@@ -382,7 +387,7 @@
     {
       "path": "scripts/verify_snapshot.py",
       "bytes": 2296,
-      "sha256": "24fb2dc7f6c50e64e7888d8433fb7b8e256fdefdd1f0ab6c95bdec357e52ab8a"
+      "sha256": "a1fbb51014c3dade559404161cd63b0219ccf78693b6d162ac3e6aba638803a8"
     },
     {
       "path": "samples/make_samples.py",
