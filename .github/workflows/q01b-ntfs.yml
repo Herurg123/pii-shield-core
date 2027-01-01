@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'Herurg123/pii-shield-core' &&
       github.event.repository.private == false &&
-      github.event.before == 'dba02515c820d7717c92baf804ee1e85860258eca9fd2e3da3479e4c3c0c0068'
+      github.event.before == '7d6bcc43b948c9872832067c0f5d5034709d5298a28208b898706dd3bae82c48'
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -33,7 +33,7 @@ jobs:
           $head = git -C $source rev-parse HEAD
           if ($LASTEXITCODE -or $head -cne $env:GITHUB_SHA) { throw 'BLOCKED: неверный checkout' }
           $parents = (git -C $source rev-list --parents -n 1 HEAD) -split ' '
-          if ($LASTEXITCODE -or $parents.Count -ne 2 -or $parents[1] -cne 'dba02515c820d7717c92baf804ee1e85860258eca9fd2e3da3479e4c3c0c0068') {
-            throw 'BLOCKED: снимок должен быть прямым потомком второй диагностики Q01b'
+          if ($LASTEXITCODE -or $parents.Count -ne 2 -or $parents[1] -cne '7d6bcc43b948c9872832067c0f5d5034709d5298a28208b898706dd3bae82c48') {
+            throw 'BLOCKED: снимок должен быть прямым потомком предыдущего измерительного снимка Q01b'
           }
           & (Join-Path $source 'diagnostics/q01b/run_windows.ps1') -Source $source -Commit $head -Measure

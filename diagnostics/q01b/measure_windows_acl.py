@@ -217,7 +217,7 @@ class Measurement:
         path = output / "probe-control.txt"
         path.touch(exist_ok=False)
         try:
-            self.native.set_fixture_dacl(path, f"D:P(A;;FA;;;{self.sid})(A;;FA;;;SY)(A;;0x00010003;;;AU)",
+            self.native.set_fixture_dacl(path, f"D:P(A;;FA;;;{self.sid})(A;;FA;;;SY)(A;;0x00110083;;;AU)",
                                          "path-probe-control")
             self.control = open_under_probe(self.native, self.token, path)
             need(all(item["opened"] for item in self.control.values()))
